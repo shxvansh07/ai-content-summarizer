@@ -1,50 +1,54 @@
+<img src="docs/cover.png" width="100%" alt="AI Content Summarizer">
+
 # AI Content Summarizer
 
-A Streamlit app that turns a PDF, article URL, or transcript into a structured summary —
-TL;DR, key points, action items, and tags — returned as validated JSON, not free-form text.
+Turn a public article or text-based PDF into a short brief with key points, action items and tags. Streamlit displays the result after Pydantic checks its structure.
 
-## How it works
+[Run locally](#run-locally) · [Prompt and schema](app.py) · [Project notes](STUDY-AND-INTERVIEW-PREP.md)
 
-1. **Input** — paste an article URL (scraped with `requests` + BeautifulSoup) or upload a PDF
-   (text extracted with `pdfplumber`).
-2. **Summarize** — the extracted text is sent to Groq's `llama-3.1-8b-instant`, which returns a
-   JSON object matching a fixed schema (`tldr`, `key_points`, `action_items`, `tags`).
-3. **Validate** — the response is parsed through a Pydantic model, so a malformed response fails
-   loudly instead of silently showing broken output.
+## What the app reads
 
-## A real prompt-engineering bug, fixed
+| Input | Extraction | Limit |
+| --- | --- | --- |
+| [Article URL](url_input.py) | Requests and BeautifulSoup | Up to 8,000 extracted characters |
+| [PDF upload](pdf_input.py) | pdfplumber | Up to five pages and 8,000 characters |
 
-The first version of this prompt handed the model its raw Pydantic JSON Schema (field names,
-types, `title`s) and said "reply with JSON only." With a smaller model like
-`llama-3.1-8b-instant`, that reliably backfires: the model interprets "here's a schema, reply
-with JSON" as an instruction to *generate a schema*, and hands back a description of the fields
-instead of a filled-in summary — confirmed by testing against a live Wikipedia article, where the
-model returned a schema about "history/foundations/key_events" instead of an actual summary.
+**The prompt uses the first 6,000 characters.** A conclusion near the end of a long report may be missing. Scanned pages need text recognition before upload.
 
-The fix was showing the model a **concrete filled-in example** instead of an abstract schema, plus
-enabling Groq's `response_format={"type": "json_object"}` JSON mode as a second guarantee. Both
-prompt versions are visible in `app.py`'s `summarize()` — right there in a docstring — as a
-worked example of why "reply with JSON" prompts need an example, not just a schema, when the
-model is small.
+## Example output
 
-## Setup
+For a short meeting note about moving a product demo, the response could look like this:
 
-```bash
-pip install -r requirements.txt
-cp .env.example .env   # then fill in your GROQ_API_KEY
-streamlit run app.py
+```json
+{
+  "tldr": "The product demo moved to Thursday.",
+  "key_points": ["The team needs a fresh test account."],
+  "action_items": ["Create the account before Thursday."],
+  "tags": ["demo", "testing"]
+}
 ```
 
-## Stack
+## Run locally
 
-Python · Streamlit · Groq API · Pydantic (structured output validation) · pdfplumber · BeautifulSoup
+Use a fresh Python environment in the repository root. These commands use a macOS or Linux shell.
 
-## Files
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+cp .env.example .env
+```
 
-| File | Purpose |
-|---|---|
-| `app.py` | Streamlit UI, Groq summarization call, structured-output validation |
-| `pdf_input.py` | Extracts and cleans text from an uploaded PDF |
-| `url_input.py` | Scrapes and cleans article text from a URL |
+Set `GROQ_API_KEY` in the local `.env` file, then run:
 
-Built as part of the Softpro School of AI (SSAI-101) Generative AI internship — Mini-Project 1.
+```bash
+python -m streamlit run app.py
+```
+
+Keep the key out of version control. Use sample documents you have permission to send to Groq.
+
+## Why the prompt contains an example
+
+An early prompt gave the model a JSON Schema. In testing, the model sometimes described the fields instead of filling them in. [The current prompt](app.py) supplies a sample object, requests JSON mode from Groq and validates the result with `Summary.model_validate_json`. This checks field types and requires a key point. It cannot confirm that the claims are accurate.
+
+*Softpro School of AI · Generative AI internship · Mini-project 1*
